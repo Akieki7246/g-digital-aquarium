@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G的数字生态缸 · 管理版 v0.6</title>
+<style>
+:root{color-scheme:dark;--ink:#d8f4ed;--muted:#8bbab6}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#101c32;color:var(--ink);font-family:ui-monospace,Consolas,monospace;display:grid;place-items:center;padding:22px}
+main{width:min(900px,100%)}
+h1{font-size:clamp(20px,4vw,30px);margin:0 0 6px;letter-spacing:1px}
+.sub{color:var(--muted);font-size:12px;margin-bottom:18px}
+.panel{background:#172b43;border:3px solid #315d70;box-shadow:0 8px 0 #0b1426;padding:12px}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#123d5a;border:3px solid #0b253c;cursor:crosshair}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+button{font:inherit;font-size:12px;color:#d8f4ed;background:#23465b;border:2px solid #4d8190;padding:9px 12px;cursor:pointer}
+button:hover{background:#30647a}
+button:active{transform:translateY(1px)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.stat{background:#102238;border:1px solid #315d70;padding:9px}
+.stat b{display:block;font-size:17px;color:#f4d88a}
+.stat small{color:var(--muted);font-size:10px}
+.log{margin-top:12px;background:#102238;border:1px solid #315d70;padding:12px;min-height:112px}
+.log h2{font-size:13px;margin:0 0 8px;color:#f4d88a}
+#events{font-size:11px;line-height:1.8;color:#c4e1dc}
+.note{font-size:10px;color:#82aaa8;margin-top:10px;line-height:1.6}
+#fishTip{position:fixed;z-index:5;display:none;pointer-events:none;background:#081827;border:2px solid #8bd3dd;color:#e5f7ef;padding:8px 10px;font:12px/1.6 ui-monospace,Consolas,monospace;box-shadow:3px 3px 0 #07111e;white-space:nowrap}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<h1>▣ G的数字生态缸</h1>
+<div class="sub">TINY AQUARIUM · DAY 01 · 五位居民已入住 · OBSERVE & CARE</div>
+<div class="panel">
+<canvas id="tank" width="720" height="400" aria-label="像素风鱼缸"></canvas>
+<div id="fishTip" role="status"></div>
+<div class="toolbar">
+<button id="pause">暂停时间</button><button id="feed">投喂一点鱼食</button><button id="observe">观察鱼群</button><button id="reset">重新开始</button><button id="exportSave">导出存档 JSON</button><button id="importSave">导入存档 JSON</button><input id="saveFile" type="file" accept="application/json,.json" hidden>
+</div>
+<div class="stats">
+<div class="stat"><b id="clock">08:00</b><small>缸内时间</small></div>
+<div class="stat"><b id="food">12</b><small>剩余食物颗粒</small></div>
+<div class="stat"><b id="water">良好</b><small>水质状态</small></div>
+<div class="stat"><b id="mood">平静</b><small>鱼群氛围</small></div>
+</div>
+<div class="log" style="min-height:0"><h2>▸ 居民档案</h2><div id="residents" style="font-size:11px;line-height:2;color:#c4e1dc"></div></div>
+<div class="log"><h2>▸ 鱼缸观察日志</h2><div id="events">08:00　鱼缸刚刚启动。五位居民正在熟悉新环境……</div></div>
+<div class="note">生态缸 v0.6：性格影响行为倾向，但不限制选择；偶尔会出现意外行动。支持 JSON 存档导入与导出、观察模式和体力管理。低体力居民会优先寻找鱼食；没有食物时会休息恢复。离线只补算缸内时钟，不模拟离线期间的鱼群行为。</div>
+</div>
+</main>
+<script>
+const c=document.getElementById('tank'),ctx=c.getContext('2d');ctx.imageSmoothingEnabled=false;
+const $=id=>document.getElementById(id);
+const names=['点点','泡泡','栗子','小斑','月牙'];
+const colors=['#ffd166','#ff8c69','#8bd3dd','#c3a6ff','#a8df91'];
+// 性格是概率倾向，不是行为指令；每条鱼都保留偏离日常习惯的空间。
+const traits=[
+ {type:'谨慎',profile:'先观察再行动；熟悉环境后会逐渐放松，也可能突然主动探索。',bold:.28,curious:.42,social:.34,pace:.72},
+ {type:'好奇',profile:'容易被新鲜事物吸引；探索欲强，但也需要停下来休息。',bold:.55,curious:.92,social:.62,pace:1.0},
+ {type:'慢热',profile:'建立熟悉感需要时间；并非不需要同伴，偶尔也会主动靠近。',bold:.35,curious:.48,social:.78,pace:.58},
+ {type:'活泼',profile:'行动积极、精力充沛；但活泼不代表必须一直游动，也会安静待着。',bold:.88,curious:.76,social:.70,pace:1.18},
+ {type:'独行倾向',profile:'目前观察到较明显的独处倾向；先给它留空间，不把这当成固定结论。',bold:.48,curious:.68,social:.20,pace:.82}
+];
+const SAVE_KEY='tiny_aquarium_v04';
+let storageAvailable=true,saveWarning='';
+let fish=[],food=[],bubbles=[],minute=480,paused=false,tick=0,feedCount=12,events=[],lastSave=0,lastWallClock=Date.now(),clockRemainder=0,observeSession=null;
+function freshFish(i){
+ const t=traits[i];
+ return {name:names[i],x:100+i*125,y:130+(i%2)*90,dir:i%2?1:-1,speed:.35+Math.random()*.3,phase:Math.random()*6.28,color:colors[i],
+ bold:t.bold,curious:t.curious,social:t.social,pace:t.pace,trait:t.type,profile:t.profile,
+ targetX:100+i*100,targetY:160+(i%2)*60,energy:80,bonds:{},memory:[],rest:0};
+}
+function save(){
+ const data=currentSaveData();
+ try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));storageAvailable=true;return true;}
+ catch(e){storageAvailable=false;saveWarning='当前打开方式不允许保存到本地存储。请下载存档备份；关闭页面后状态可能丢失。';showSaveWarning();return false;}
+}
+function showSaveWarning(){
+ let el=$('saveWarning');if(!el){el=document.createElement('div');el.id='saveWarning';el.style.cssText='margin:8px 0;padding:8px;background:#4a3026;color:#ffe0b8;font-size:11px;line-height:1.6';$('events').parentNode.insertBefore(el,$('events'));}
+ el.textContent=saveWarning;
+}
+function load(){
+ let raw;
+ try{raw=localStorage.getItem(SAVE_KEY);}catch(e){storageAvailable=false;saveWarning='当前打开方式无法读取浏览器存档。为避免覆盖旧鱼缸，已停止自动初始化；请用浏览器直接打开 HTML 文件。';showSaveWarning();return 'unavailable';}
+ if(raw===null)return 'empty';
+ try{
+  const d=JSON.parse(raw);
+  if(!d||!Array.isArray(d.fish)||d.fish.length!==5||!Number.isFinite(d.minute))throw new Error('invalid save');
+  ({fish,food,minute,tick,feedCount,events}=d);bubbles=Array.isArray(d.bubbles)?d.bubbles:[];
+  fish.forEach(f=>{const t=traits[names.indexOf(f.name)];if(t){f.trait=t.type;f.profile=t.profile;}if(!Number.isFinite(f.rest))f.rest=0;if(!Number.isFinite(f.energy))f.energy=70;if(!f.bonds)f.bonds={};if(!f.memory)f.memory=[];});
+  const savedAt=Number(d.lastWallClock)||Date.now();
+  const elapsed=Math.max(0,Date.now()-savedAt);
+  // The clock advances at one in-tank minute per real second while offline.
+  minute+=Math.floor(elapsed/1000);clockRemainder=Number(d.clockRemainder)||0;lastWallClock=Date.now();
+  return 'loaded';
+ }catch(e){storageAvailable=false;saveWarning='发现无法识别的旧存档，已停止自动重置，以免覆盖可能仍可恢复的数据。';showSaveWarning();return 'invalid';}
+}
+function reset(){
+ fish=names.map((_,i)=>freshFish(i));food=[];bubbles=[];minute=480;tick=0;feedCount=12;observeSession=null;
+ events=['08:00　五位居民入住。新环境里暂时还没有熟悉的面孔。'];log();draw();save();
+}
+function time(){return String(Math.floor(minute/60)%24).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')}
+function log(msg){if(msg)events.unshift(time()+'　'+msg);events=events.slice(0,7);$('events').textContent=events.map(x=>'• '+x).join('\n');}
+function remember(f,msg){f.memory.unshift(msg);f.memory=f.memory.slice(0,4);}
+function bond(a,b){return a.bonds[b.name]||0;}
+function setBond(a,b,v){a.bonds[b.name]=Math.max(-5,Math.min(10,v));}
+function rect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(Math.round(x),Math.round(y),w,h)}
+function draw(){
+ ctx.clearRect(0,0,720,400);
+ for(let y=0;y<400;y+=8)rect(0,y,720,8,y<80?'#174d6a':y<260?'#14506b':'#103e59');
+ rect(75,0,95,260,'#1b5870');rect(480,0,110,220,'#18536d');
+ rect(0,350,720,50,'#183b3d');rect(0,350,720,5,'#37614b');
+ for(let x=12;x<720;x+=28)rect(x,355+(x%3)*4,12,5,'#294d43');
+ for(let x of [45,80,625,670])for(let j=0;j<5;j++){let yy=350-j*25;rect(x+j*4-8,yy,5,25,'#347c61');rect(x+j*4-15,yy+8,9,5,'#4c9b70');}
+ [[220,355],[240,360],[500,356],[520,361]].forEach(([x,y])=>{rect(x,y,22,9,'#52727a');rect(x+4,y-4,12,5,'#6d8990')});
+ bubbles.forEach(b=>{ctx.strokeStyle='#75cbd0';ctx.strokeRect(b.x,b.y,3,3)});
+ food.forEach(p=>rect(p.x,p.y,4,4,'#f4d88a'));
+ fish.forEach(f=>{
+  ctx.save();ctx.translate(Math.round(f.x),Math.round(f.y+Math.sin(f.phase)*4));ctx.scale(f.dir,1);
+  rect(-17,-5,8,10,f.color);rect(-10,-9,20,18,f.color);rect(7,-5,7,10,f.color);rect(-4,-12,8,4,f.color);
+  rect(10,-3,3,3,'#102238');rect(-13,-2,4,4,'rgba(255,255,255,.25)');ctx.restore();
+  ctx.fillStyle='#d8f4ed';ctx.font='10px monospace';ctx.fillText(f.name,f.x-13,f.y-18);
+ });
+ for(let x=20;x<700;x+=73)rect(x+(tick%73),18,8,2,'#3c8292');
+}
+function fishMood(f){
+ if(f.rest>0)return '正在休息';
+ if(f.energy<25)return food.length?'正在寻找食物':'有些疲惫';
+ if(f.energy<45)return '想找个地方歇歇';
+ if(f.curious>.85)return '好奇心旺盛';
+ if(f.social<.3)return '享受独处';
+ if(f.energy>75)return '精神不错';
+ return '平静自在';
+}
+function residents(){
+ $('residents').innerHTML=fish.map(f=>{
+  const links=Object.entries(f.bonds).filter(([n,v])=>v>=2).sort((a,b)=>b[1]-a[1]);
+  const relation=links.length?'熟悉：'+links.map(x=>x[0]).join('、'):'还在认识大家';
+  return \`<span style="color:\${f.color}">■</span> <b>\${f.name}</b>　\${f.trait}　体力 \${Math.round(f.energy)}%　\${relation}<br><span style="color:#82aaa8;padding-left:16px">\${f.profile||traits[names.indexOf(f.name)].profile}</span>\`;
+ }).join('<br>');
+}
+function update(){
+ if(paused)return;
+ tick++;
+ const now=Date.now(),delta=Math.min(1000,Math.max(0,now-lastWallClock));lastWallClock=now;clockRemainder+=delta;
+ if(clockRemainder>=1000){const elapsedMinutes=Math.floor(clockRemainder/1000);minute+=elapsedMinutes;clockRemainder%=1000;}
+ fish.forEach(f=>{
+  f.phase+=.07;
+  if(Math.random()<.009+f.curious*.018){
+   f.targetX=35+Math.random()*650;f.targetY=90+Math.random()*235;
+  }
+  // Social curiosity: fish sometimes choose to approach a nearby individual.
+  if(Math.random()<f.social*.012){
+   const candidates=fish.filter(o=>o!==f&&Math.abs(o.x-f.x)+Math.abs(o.y-f.y)>55);
+   if(candidates.length){const other=candidates[Math.floor(Math.random()*candidates.length)];f.targetX=other.x+(Math.random()-.5)*34;f.targetY=other.y+(Math.random()-.5)*28;}
+  }
+  // 体力管理：低体力时优先寻找最近的鱼食；没有食物时才进入休息状态。
+  let seekingFood=false;
+  if(food.length&&f.energy<58){
+   let nearest=0,nearestD=Infinity;
+   food.forEach((pellet,i)=>{const d=Math.hypot(pellet.x-f.x,pellet.y-f.y);if(d<nearestD){nearestD=d;nearest=i;}});
+   const pellet=food[nearest];f.targetX=Math.max(28,Math.min(692,pellet.x));f.targetY=Math.max(85,Math.min(330,pellet.y));seekingFood=true;
+   f.rest=0;
+  }else if(f.energy<18&&!food.length){
+   if(f.rest<=0){f.rest=420;remember(f,'暂时停下来恢复体力');log(f.name+'体力偏低，找了个安静的位置休息。');}
+  }
+  if(f.rest>0){f.rest--;f.energy=Math.min(100,f.energy+.018);return;}
+  const dx=f.targetX-f.x,dy=f.targetY-f.y;
+  const oldX=f.x,oldY=f.y;
+  f.x+=Math.sign(dx)*Math.min(Math.abs(dx),f.speed*f.pace*(f.bold+.5));
+  f.y+=Math.sign(dy)*Math.min(Math.abs(dy),f.speed*.7*f.pace);
+  const moved=Math.hypot(f.x-oldX,f.y-oldY);
+  f.energy=Math.max(5,f.energy-(moved>.01?.006*f.pace:.0007));
+  if(f.x<30||f.x>690)f.dir*=-1;else if(Math.abs(dx)>2)f.dir=dx>0?1:-1;
+  // 偶发的小意外：打破惯常路线，但不强行改变性格或关系。
+  if(Math.random()<.000004){
+   const surprise=Math.floor(Math.random()*3);
+   if(surprise===0){f.targetX=35+Math.random()*650;f.targetY=90+Math.random()*235;remember(f,'临时改变方向，去看看陌生水域');log(f.name+'忽然改变了方向，游向一片平时不常去的水域。');}
+   else if(surprise===1){f.targetX=Math.max(35,Math.min(685,f.x+(Math.random()-.5)*260));f.targetY=Math.max(90,Math.min(325,f.y+(Math.random()-.5)*150));remember(f,'今天选择了一个不太寻常的休息位置');log(f.name+'今天没有回到熟悉的位置，而是在另一处停留了一会儿。');}
+   else {const other=fish.filter(o=>o!==f).sort(()=>Math.random()-.5)[0];if(other){f.targetX=other.x+(Math.random()-.5)*24;f.targetY=other.y+(Math.random()-.5)*24;remember(f,'意外地靠近了'+other.name);log(f.name+'意外地靠近了'+other.name+'。');}}
+  }
+  if(food.length){
+   let nearest=0,nearestD=Infinity;
+   food.forEach((pellet,i)=>{const d=Math.hypot(pellet.x-f.x,pellet.y-f.y);if(d<nearestD){nearestD=d;nearest=i;}}
+   if(nearestD<25){food.splice(nearest,1);f.energy=Math.min(100,f.energy+22);f.rest=0;remember(f,'找到食物，体力恢复了一些');log(f.name+'找到了一颗鱼食，体力恢复了。');}
+  }
+ });
+ // Encounters gradually shape affinity; no friendship is assigned at setup.
+ for(let i=0;i<fish.length;i++)for(let j=i+1;j<fish.length;j++){
+  const a=fish[i],b=fish[j],d=Math.hypot(a.x-b.x,a.y-b.y);
+  if(d<34&&Math.random()<.045){
+   const delta=(a.social+b.social)/2>.55?1:-.25;
+   setBond(a,b,bond(a,b)+delta);setBond(b,a,bond(b,a)+delta);
+   if(delta>0&&bond(a,b)>=2&&Math.random()<.18){remember(a,'和'+b.name+'待了一会儿');remember(b,'和'+a.name+'待了一会儿');log(a.name+'和'+b.name+'在一起游了一小段。');}
+  }
+ }
+ food.forEach(p=>p.y=Math.min(346,p.y+.12));
+ bubbles=bubbles.filter(b=>b.y>55);if(Math.random()<.12)bubbles.push({x:30+Math.random()*650,y:345});
+ if(tick%300===0)log(['水草轻轻摆动，鱼群继续探索。','一颗气泡慢慢升向水面。','鱼缸里暂时风平浪静。'][Math.floor(Math.random()*3)]);
+ $('clock').textContent=time();$('food').textContent=food.length;
+ $('water').textContent=food.length>16?'需留意':'良好';
+ $('mood').textContent=fish.some(f=>f.energy<25)?'有些疲惫':Object.values(fish[0].bonds).some(v=>v>=3)?'渐渐熟络':'平静';
+ residents();draw();
+ if(tick%20===0)save();
+}
+const tip=$('fishTip');
+c.addEventListener('mousemove',e=>{
+ const r=c.getBoundingClientRect(),x=(e.clientX-r.left)*c.width/r.width,y=(e.clientY-r.top)*c.height/r.height;
+ const f=fish.find(q=>Math.abs(x-q.x)<22&&Math.abs(y-q.y)<17);
+ if(!f){tip.style.display='none';c.style.cursor='crosshair';return;}
+ tip.innerHTML=\`<b style="color:\${f.color}">\${f.name}</b><br>心情：\${fishMood(f)}\`;
+ tip.style.display='block';tip.style.left=Math.min(e.clientX+14,window.innerWidth-150)+'px';tip.style.top=Math.max(8,e.clientY-48)+'px';c.style.cursor='help';
+});
+c.addEventListener('mouseleave',()=>{tip.style.display='none';c.style.cursor='crosshair';});
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'继续时间':'暂停时间';log(paused?'时间暂时停下了。':'鱼缸重新开始运转。');save();};
+$('feed').onclick=()=>{for(let i=0;i<7;i++)food.push({x:230+Math.random()*260,y:65+Math.random()*25});feedCount+=7;log('水面落下几颗鱼食，体力偏低的居民会优先寻找它们。');draw();save();};
+$('observe').onclick=()=>{
+ if(!observeSession){
+  observeSession={startedAt:Date.now(),tick,fish:fish.map(f=>({name:f.name,x:f.x,y:f.y,energy:f.energy,bonds:{...f.bonds},memory:[...f.memory]})),eventsAtStart:events.length};
+  $('observe').textContent='结束观察';
+  log('G开始观察鱼群。这段时间不投喂、不干预，只记录居民自己的活动。');
+  return;
+ }
+ const before=observeSession,seconds=Math.max(1,Math.round((Date.now()-before.startedAt)/1000));
+ const lines=[];
+ fish.forEach(f=>{
+  const b=before.fish.find(x=>x.name===f.name);if(!b)return;
+  const moved=Math.round(Math.hypot(f.x-b.x,f.y-b.y));
+  const energyChange=Math.round(f.energy-b.energy);
+  const newMemory=f.memory.filter(m=>!b.memory.includes(m));
+  let sentence=f.name+'：'+(moved>45?'活动范围有明显变化':moved>12?'有一些移动':'大多待在原处')+'，体力'+(energyChange>=2?'增加了'+energyChange+'%':energyChange<=-2?'下降了'+Math.abs(energyChange)+'%':'变化不大');
+  if(newMemory.length)sentence+='；新记忆：'+newMemory.slice(0,2).join('、');
+  lines.push(sentence);
+ });
+ const pairs=[];
+ for(let i=0;i<fish.length;i++)for(let j=i+1;j<fish.length;j++){
+  const a=fish[i],b=fish[j],old=before.fish.find(x=>x.name===a.name)?.bonds?.[b.name]||0,now=bond(a,b);
+  if(now-old>=1)pairs.push(a.name+'与'+b.name+'的熟悉度有所增加');
+ }
+ if(pairs.length)lines.push('关系变化：'+pairs.join('；'));
+ const summary='观察结束（约'+seconds+'秒）。'+lines.join('。')+'。';
+ log(summary);remember(fish[0],'完成了一次约'+seconds+'秒的鱼群观察');
+ observeSession=null;$('observe').textContent='观察鱼群';save();
+};
+$('reset').onclick=()=>{if(confirm('确定要让鱼缸重新开始吗？当前鱼群记忆会被清空。')){localStorage.removeItem(SAVE_KEY);reset();}};
+function currentSaveData(){return {schema:6,fish,food,bubbles,minute,tick,feedCount,events,lastWallClock:Date.now(),clockRemainder};}
+$('exportSave').onclick=()=>{
+ const data=currentSaveData();
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='g-digital-aquarium-save-'+new Date().toISOString().slice(0,10)+'.json';a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ log('已导出一份鱼缸存档备份。');
+};
+$('importSave').onclick=()=>$('saveFile').click();
+$('saveFile').addEventListener('change',async e=>{
+ const file=e.target.files&&e.target.files[0];if(!file)return;
+ try{
+  const d=JSON.parse(await file.text());
+  if(!d||!Array.isArray(d.fish)||d.fish.length!==5||!Number.isFinite(d.minute)||!Array.isArray(d.events))throw new Error('存档结构不正确');
+  const required=names.every(n=>d.fish.some(f=>f&&f.name===n));if(!required)throw new Error('存档中的五位居民不完整');
+  if(!confirm('导入存档会替换当前鱼缸状态。确定继续吗？'))return;
+  fish=d.fish;food=Array.isArray(d.food)?d.food:[];bubbles=Array.isArray(d.bubbles)?d.bubbles:[];
+  minute=d.minute;tick=Number(d.tick)||0;feedCount=Number(d.feedCount)||0;events=d.events.slice(0,7);
+  clockRemainder=Number(d.clockRemainder)||0;lastWallClock=Date.now();
+  fish.forEach(f=>{const t=traits[names.indexOf(f.name)];if(t){f.trait=t.type;f.profile=t.profile;}if(!Number.isFinite(f.rest))f.rest=0;if(!Number.isFinite(f.energy))f.energy=70;if(!f.bonds)f.bonds={};if(!f.memory)f.memory=[];});
+  save();log('已导入存档，五位居民回到了存档中的状态。');
+  $('clock').textContent=time();$('food').textContent=food.length;$('water').textContent='良好';$('mood').textContent='平静';observeSession=null;$('observe').textContent='观察鱼群';residents();draw();
+ }catch(err){alert('导入失败：'+err.message+'。当前鱼缸没有被替换。');}
+ finally{e.target.value='';}
+});
+const loadResult=load();
+if(loadResult==='empty'){reset();}
+else if(loadResult==='loaded'){log('欢迎回来。缸内时钟已按离线时长补进；鱼的行为状态从上次保存时继续。');$('clock').textContent=time();$('food').textContent=food.length;residents();draw();}
+else{ $('clock').textContent=time();$('food').textContent='—';$('water').textContent='存档待检查';$('mood').textContent='未初始化';draw(); }
+setInterval(update,100);
+window.addEventListener('beforeunload',save);
+</script>
+</body></html>
