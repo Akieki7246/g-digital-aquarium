@@ -197,7 +197,7 @@ function trackScenery(f){
  }
  if(f.currentScene){
   const previous=scenery.find(s=>s.id===f.currentScene);
-  if(f.sceneTicks>=30){remember(f,'离开了'+previous.name);log(f.name+'结束了在'+previous.name+'附近的停留，继续游向别处。');}
+  if(f.sceneTicks>=8){remember(f,'离开了'+previous.name);log(f.name+'结束了在'+previous.name+'附近的停留，继续游向别处。');}
  }
  f.currentScene=id;f.sceneTicks=id?1:0;
  if(found){
