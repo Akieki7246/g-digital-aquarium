@@ -292,6 +292,7 @@ function update(){
   }
  }
  food.forEach(p=>p.y=Math.min(346,p.y+.12));
+ bubbles.forEach(b=>{b.y-=.8;b.x+=Math.sin((tick+b.y)*.04)*.08;});
  bubbles=bubbles.filter(b=>b.y>55);if(Math.random()<.12)bubbles.push({x:30+Math.random()*650,y:345});
  if(tick%300===0)log(['水草轻轻摆动，鱼群继续探索。','一颗气泡慢慢升向水面。','鱼缸里暂时风平浪静。'][Math.floor(Math.random()*3)]);
  $('clock').textContent=time();$('food').textContent=food.length;
