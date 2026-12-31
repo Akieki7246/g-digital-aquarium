@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>G的数字生态缸 · 管理版 v0.7</title>
+<title>G的数字生态缸 · 管理版 v0.8</title>
 <style>
 :root{color-scheme:dark;--ink:#d8f4ed;--muted:#8bbab6}
 *{box-sizing:border-box}
@@ -47,7 +47,7 @@ button:active{transform:translateY(1px)}
 </div>
 <div class="log" style="min-height:0"><h2>▸ 居民档案</h2><div id="residents" style="font-size:11px;line-height:2;color:#c4e1dc"></div></div>
 <div class="log"><h2>▸ 鱼缸观察日志</h2><div id="events">08:00　鱼缸刚刚启动。五位居民正在熟悉新环境……</div></div>
-<div class="note">生态缸 v0.7：性格影响行为倾向，但不限制选择；偶尔会出现意外行动。新增石头洞穴、沉木、贝壳、水草、浮叶和沙地装饰；支持 JSON 存档导入与导出、观察模式和体力管理。低体力居民会优先寻找鱼食；没有食物时会休息恢复。离线只补算缸内时钟，不模拟离线期间的鱼群行为。</div>
+<div class="note">生态缸 v0.8：性格影响行为倾向，但不限制选择；偶尔会出现意外行动。新增可探索的石头洞穴、水草与沉木；观察日志记录场景互动；支持 JSON 存档导入与导出、观察模式和体力管理。低体力居民会优先寻找鱼食；没有食物时会休息恢复。离线只补算缸内时钟，不模拟离线期间的鱼群行为。</div>
 </div>
 </main>
 <script>
@@ -89,7 +89,7 @@ function load(){
   const d=JSON.parse(raw);
   if(!d||!Array.isArray(d.fish)||d.fish.length!==5||!Number.isFinite(d.minute))throw new Error('invalid save');
   ({fish,food,minute,tick,feedCount,events}=d);bubbles=Array.isArray(d.bubbles)?d.bubbles:[];
-  fish.forEach(f=>{const t=traits[names.indexOf(f.name)];if(t){f.trait=t.type;f.profile=t.profile;}if(!Number.isFinite(f.rest))f.rest=0;if(!Number.isFinite(f.energy))f.energy=70;if(!f.bonds)f.bonds={};if(!f.memory)f.memory=[];});
+  fish.forEach(f=>{initSceneryState(f);const t=traits[names.indexOf(f.name)];if(t){f.trait=t.type;f.profile=t.profile;}if(!Number.isFinite(f.rest))f.rest=0;if(!Number.isFinite(f.energy))f.energy=70;if(!f.bonds)f.bonds={};if(!f.memory)f.memory=[];});
   const savedAt=Number(d.lastWallClock)||Date.now();
   const elapsed=Math.max(0,Date.now()-savedAt);
   // The clock advances at one in-tank minute per real second while offline.
@@ -135,7 +135,19 @@ function draw(){
  drawRock(72,354,112,55);rect(101,321,56,34,'#0b2c3c');rect(110,326,38,29,'#071f30');rect(115,329,26,26,'#0d3443');
  rect(84,299,20,6,'#789096');rect(94,292,11,7,'#52727a');
  // Driftwood and shell on the right.
- rect(526,340,92,7,'#765d45');rect(540,331,8,12,'#8b7050');rect(552,322,8,18,'#765d45');rect(561,315,28,7,'#8b7050');rect(585,321,8,18,'#765d45');
+ // Sculpted pixel driftwood: a broad root, forked branches, bark highlights and knots.
+ rect(514,344,122,8,'#4b3a32');rect(522,338,104,8,'#654936');rect(531,333,84,7,'#805b3d');
+ rect(536,329,18,8,'#9a7048');rect(548,322,13,11,'#805638');rect(558,315,12,13,'#67452f');
+ rect(566,309,13,11,'#956a42');rect(576,302,11,12,'#68452f');rect(585,297,15,10,'#8c633d');
+ rect(552,326,8,8,'#b18455');rect(560,319,7,7,'#b18455');rect(574,311,7,7,'#b18455');rect(586,303,7,6,'#b18455');
+ // Upward fork and a low curved root.
+ rect(572,312,8,8,'#765034');rect(579,304,8,8,'#765034');rect(585,296,8,8,'#765034');rect(590,288,8,10,'#765034');
+ rect(592,287,16,6,'#956a42');rect(603,283,8,7,'#68452f');
+ rect(532,338,9,7,'#a47a4c');rect(518,344,15,5,'#765034');rect(612,340,14,6,'#765034');
+ // Bark grooves and dark knots.
+ rect(539,337,22,2,'#4a382d');rect(562,329,18,2,'#4a382d');rect(583,318,17,2,'#4a382d');
+ rect(548,334,4,3,'#392f2b');rect(578,315,4,3,'#392f2b');rect(597,300,4,3,'#392f2b');
+ rect(527,339,7,3,'#b18455');rect(557,324,5,3,'#c0935d');rect(589,307,5,3,'#c0935d');
  rect(637,346,15,6,'#d7b77a');rect(642,340,9,6,'#f0d69a');rect(650,344,5,5,'#d7b77a');
  // Aquatic plants.
  drawPlant(35,354,112,1);drawPlant(53,354,83,2);drawPlant(188,354,72,0);
@@ -151,6 +163,41 @@ function draw(){
   rect(10,-3,3,3,'#102238');rect(-13,-2,4,4,'rgba(255,255,255,.25)');ctx.restore();
   ctx.fillStyle='#d8f4ed';ctx.font='10px monospace';ctx.fillText(f.name,f.x-13,f.y-18);
  });
+}
+const scenery=[
+ {id:'grotto',name:'石头洞穴',x:130,y:338,range:36,points:[[132,306],[153,317],[112,315]]},
+ {id:'plants',name:'水草丛',x:48,y:275,range:34,points:[[42,276],[188,293],[493,300],[660,270]]},
+ {id:'driftwood',name:'沉木',x:570,y:318,range:38,points:[[558,292],[588,285],[610,320]]}
+];
+function initSceneryState(f){
+ if(!f.sceneVisits)f.sceneVisits={grotto:0,plants:0,driftwood:0};
+ if(!Number.isFinite(f.sceneTicks))f.sceneTicks=0;
+ if(typeof f.currentScene!=='string')f.currentScene='';
+ if(!Number.isFinite(f.sceneCooldown))f.sceneCooldown=0;
+}
+function chooseScenery(f){
+ if(f.sceneCooldown>0||Math.random()>.0009)return;
+ const options=scenery.filter(s=>s.id!==f.currentScene);
+ if(!options.length)return;
+ // Curiosity makes exploration more likely; solitude and cautiousness only shape its frequency.
+ const scene=options[Math.floor(Math.random()*options.length)];
+ const point=scene.points[Math.floor(Math.random()*scene.points.length)];
+ f.targetX=point[0];f.targetY=point[1];f.sceneCooldown=110;
+}
+function trackScenery(f){
+ const found=scenery.find(s=>Math.hypot(f.x-s.x,f.y-s.y)<s.range);
+ const id=found?found.id:'';
+ if(id===f.currentScene){if(id)f.sceneTicks++;return;}
+ if(f.currentScene&&f.sceneTicks>=8){
+  const previous=scenery.find(s=>s.id===f.currentScene);
+  remember(f,'离开了'+previous.name);
+ }
+ f.currentScene=id;f.sceneTicks=id?1:0;
+ if(found){
+  f.sceneVisits[id]=(f.sceneVisits[id]||0)+1;
+  remember(f,'主动靠近并探索了'+found.name);
+  log(f.name+'游到'+found.name+'附近，停留观察了一会儿。');
+ }
 }
 function fishMood(f){
  if(f.rest>0)return '正在休息';
@@ -174,7 +221,9 @@ function update(){
  const now=Date.now(),delta=Math.min(1000,Math.max(0,now-lastWallClock));lastWallClock=now;clockRemainder+=delta;
  if(clockRemainder>=1000){const elapsedMinutes=Math.floor(clockRemainder/1000);minute+=elapsedMinutes;clockRemainder%=1000;}
  fish.forEach(f=>{
+  initSceneryState(f);if(f.sceneCooldown>0)f.sceneCooldown--;
   f.phase+=.07;
+  chooseScenery(f);
   if(Math.random()<.009+f.curious*.018){
    f.targetX=35+Math.random()*650;f.targetY=90+Math.random()*235;
   }
@@ -208,6 +257,7 @@ function update(){
    else if(surprise===1){f.targetX=Math.max(35,Math.min(685,f.x+(Math.random()-.5)*260));f.targetY=Math.max(90,Math.min(325,f.y+(Math.random()-.5)*150));remember(f,'今天选择了一个不太寻常的休息位置');log(f.name+'今天没有回到熟悉的位置，而是在另一处停留了一会儿。');}
    else {const other=fish.filter(o=>o!==f).sort(()=>Math.random()-.5)[0];if(other){f.targetX=other.x+(Math.random()-.5)*24;f.targetY=other.y+(Math.random()-.5)*24;remember(f,'意外地靠近了'+other.name);log(f.name+'意外地靠近了'+other.name+'。');}}
   }
+  trackScenery(f);
   if(food.length){
    let nearest=0,nearestD=Infinity;
    food.forEach((pellet,i)=>{const d=Math.hypot(pellet.x-f.x,pellet.y-f.y);if(d<nearestD){nearestD=d;nearest=i;}});
@@ -245,7 +295,7 @@ $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'继续时�
 $('feed').onclick=()=>{for(let i=0;i<7;i++)food.push({x:230+Math.random()*260,y:65+Math.random()*25});feedCount+=7;log('水面落下几颗鱼食，体力偏低的居民会优先寻找它们。');draw();save();};
 $('observe').onclick=()=>{
  if(!observeSession){
-  observeSession={startedAt:Date.now(),tick,fish:fish.map(f=>({name:f.name,x:f.x,y:f.y,energy:f.energy,bonds:{...f.bonds},memory:[...f.memory]})),eventsAtStart:events.length};
+  observeSession={startedAt:Date.now(),tick,fish:fish.map(f=>({name:f.name,x:f.x,y:f.y,energy:f.energy,bonds:{...f.bonds},memory:[...f.memory],sceneVisits:{...f.sceneVisits},currentScene:f.currentScene,sceneTicks:f.sceneTicks})),eventsAtStart:events.length};
   $('observe').textContent='结束观察';
   log('G开始观察鱼群。这段时间不投喂、不干预，只记录居民自己的活动。');
   return;
@@ -260,6 +310,9 @@ $('observe').onclick=()=>{
   let sentence=f.name+'：'+(moved>45?'活动范围有明显变化':moved>12?'有一些移动':'大多待在原处')+'，体力'+(energyChange>=2?'增加了'+energyChange+'%':energyChange<=-2?'下降了'+Math.abs(energyChange)+'%':'变化不大');
   if(newMemory.length)sentence+='；新记忆：'+newMemory.slice(0,2).join('、');
   lines.push(sentence);
+  const sceneChanges=scenery.map(s=>({name:s.name,count:(f.sceneVisits[s.id]||0)-(b.sceneVisits?.[s.id]||0)})).filter(x=>x.count>0);
+  if(sceneChanges.length)lines.push('场景互动：'+sceneChanges.map(x=>'靠近'+x.name+' '+x.count+'次').join('、'));
+  if(f.currentScene)lines.push('当前停留：'+scenery.find(s=>s.id===f.currentScene).name+(f.sceneTicks>=10?'（停留中）':''));
  });
  const pairs=[];
  for(let i=0;i<fish.length;i++)for(let j=i+1;j<fish.length;j++){
