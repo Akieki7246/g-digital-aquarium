@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>G的数字生态缸 · 管理版 v0.8</title>
+<title>G的数字生态缸 · 管理版 v0.8.1</title>
 <style>
 :root{color-scheme:dark;--ink:#d8f4ed;--muted:#8bbab6}
 *{box-sizing:border-box}
@@ -47,7 +47,7 @@ button:active{transform:translateY(1px)}
 </div>
 <div class="log" style="min-height:0"><h2>▸ 居民档案</h2><div id="residents" style="font-size:11px;line-height:2;color:#c4e1dc"></div></div>
 <div class="log"><h2>▸ 鱼缸观察日志</h2><div id="events">08:00　鱼缸刚刚启动。五位居民正在熟悉新环境……</div></div>
-<div class="note">生态缸 v0.8：性格影响行为倾向，但不限制选择；偶尔会出现意外行动。新增可探索的石头洞穴、水草与沉木；观察日志记录场景互动；支持 JSON 存档导入与导出、观察模式和体力管理。低体力居民会优先寻找鱼食；没有食物时会休息恢复。离线只补算缸内时钟，不模拟离线期间的鱼群行为。</div>
+<div class="note">生态缸 v0.8.1：性格影响行为倾向，但不限制选择；偶尔会出现意外行动。新增约一成自主目标选择会触发的场景探索；日志记录靠近、停留与离开，互动会影响居民心情；支持 JSON 存档导入与导出、观察模式和体力管理。低体力居民会优先寻找鱼食；没有食物时会休息恢复。离线只补算缸内时钟，不模拟离线期间的鱼群行为。</div>
 </div>
 </main>
 <script>
@@ -70,7 +70,7 @@ function freshFish(i){
  const t=traits[i];
  return {name:names[i],x:100+i*125,y:130+(i%2)*90,dir:i%2?1:-1,speed:.35+Math.random()*.3,phase:Math.random()*6.28,color:colors[i],
  bold:t.bold,curious:t.curious,social:t.social,pace:t.pace,trait:t.type,profile:t.profile,
- targetX:100+i*100,targetY:160+(i%2)*60,energy:80,bonds:{},memory:[],rest:0};
+ targetX:100+i*100,targetY:160+(i%2)*60,energy:80,mood:65,bonds:{},memory:[],rest:0};
 }
 function save(){
  const data=currentSaveData();
@@ -174,35 +174,47 @@ function initSceneryState(f){
  if(!Number.isFinite(f.sceneTicks))f.sceneTicks=0;
  if(typeof f.currentScene!=='string')f.currentScene='';
  if(!Number.isFinite(f.sceneCooldown))f.sceneCooldown=0;
+ if(!Number.isFinite(f.mood))f.mood=65;
 }
 function chooseScenery(f){
- if(f.sceneCooldown>0||Math.random()>.0009)return;
+ if(f.sceneCooldown>0)return false;
  const options=scenery.filter(s=>s.id!==f.currentScene);
- if(!options.length)return;
- // Curiosity makes exploration more likely; solitude and cautiousness only shape its frequency.
+ if(!options.length)return false;
  const scene=options[Math.floor(Math.random()*options.length)];
  const point=scene.points[Math.floor(Math.random()*scene.points.length)];
  f.targetX=point[0];f.targetY=point[1];f.sceneCooldown=110;
+ return true;
 }
 function trackScenery(f){
  const found=scenery.find(s=>Math.hypot(f.x-s.x,f.y-s.y)<s.range);
  const id=found?found.id:'';
- if(id===f.currentScene){if(id)f.sceneTicks++;return;}
- if(f.currentScene&&f.sceneTicks>=8){
+ if(id===f.currentScene){
+  if(id){
+   f.sceneTicks++;
+   if(f.sceneTicks===30){f.mood=Math.min(100,f.mood+2);remember(f,'在'+found.name+'附近安静停留了一会儿');log(f.name+'在'+found.name+'附近停下来观察，似乎很享受这段时间。');}
+  }
+  return;
+ }
+ if(f.currentScene){
   const previous=scenery.find(s=>s.id===f.currentScene);
-  remember(f,'离开了'+previous.name);
+  if(f.sceneTicks>=30){remember(f,'离开了'+previous.name);log(f.name+'结束了在'+previous.name+'附近的停留，继续游向别处。');}
  }
  f.currentScene=id;f.sceneTicks=id?1:0;
  if(found){
   f.sceneVisits[id]=(f.sceneVisits[id]||0)+1;
+  f.mood=Math.min(100,f.mood+3);
   remember(f,'主动靠近并探索了'+found.name);
-  log(f.name+'游到'+found.name+'附近，停留观察了一会儿。');
+  log(f.name+'主动游近'+found.name+'，开始探索。心情看起来轻快了一些。');
  }
 }
 function fishMood(f){
  if(f.rest>0)return '正在休息';
  if(f.energy<25)return food.length?'正在寻找食物':'有些疲惫';
  if(f.energy<45)return '想找个地方歇歇';
+ if(f.mood>=82)return '心情愉快';
+ if(f.mood>=68)return '轻松自在';
+ if(f.mood<42)return '有些低落';
+ if(f.mood<55)return '心情平平';
  if(f.curious>.85)return '好奇心旺盛';
  if(f.social<.3)return '享受独处';
  if(f.energy>75)return '精神不错';
@@ -212,7 +224,7 @@ function residents(){
  $('residents').innerHTML=fish.map(f=>{
   const links=Object.entries(f.bonds).filter(([n,v])=>v>=2).sort((a,b)=>b[1]-a[1]);
   const relation=links.length?'熟悉：'+links.map(x=>x[0]).join('、'):'还在认识大家';
-  return `<span style="color:${f.color}">■</span> <b>${f.name}</b>　${f.trait}　体力 ${Math.round(f.energy)}%　${relation}<br><span style="color:#82aaa8;padding-left:16px">${f.profile||traits[names.indexOf(f.name)].profile}</span>`;
+  return `<span style="color:${f.color}">■</span> <b>${f.name}</b>　${f.trait}　体力 ${Math.round(f.energy)}%　心情 ${fishMood(f)}（${Math.round(f.mood)}）　${relation}<br><span style="color:#82aaa8;padding-left:16px">${f.profile||traits[names.indexOf(f.name)].profile}</span>`;
  }).join('<br>');
 }
 function update(){
@@ -223,9 +235,10 @@ function update(){
  fish.forEach(f=>{
   initSceneryState(f);if(f.sceneCooldown>0)f.sceneCooldown--;
   f.phase+=.07;
-  chooseScenery(f);
   if(Math.random()<.009+f.curious*.018){
-   f.targetX=35+Math.random()*650;f.targetY=90+Math.random()*235;
+   // 约一成的自主改换目标会转化为场景探索；其余仍游向普通水域。
+   if(Math.random()<.10&&chooseScenery(f)){}
+   else {f.targetX=35+Math.random()*650;f.targetY=90+Math.random()*235;}
   }
   // Social curiosity: fish sometimes choose to approach a nearby individual.
   if(Math.random()<f.social*.012){
@@ -249,6 +262,8 @@ function update(){
   f.y+=Math.sign(dy)*Math.min(Math.abs(dy),f.speed*.7*f.pace);
   const moved=Math.hypot(f.x-oldX,f.y-oldY);
   f.energy=Math.max(5,f.energy-(moved>.01?.006*f.pace:.0007));
+  // 心情会缓慢回归中性区间，避免一次探索带来永久累积。
+  if(f.mood>65)f.mood=Math.max(65,f.mood-.0015);else if(f.mood<65)f.mood=Math.min(65,f.mood+.001);
   if(f.x<30||f.x>690)f.dir*=-1;else if(Math.abs(dx)>2)f.dir=dx>0?1:-1;
   // 偶发的小意外：打破惯常路线，但不强行改变性格或关系。
   if(Math.random()<.000004){
@@ -278,7 +293,8 @@ function update(){
  if(tick%300===0)log(['水草轻轻摆动，鱼群继续探索。','一颗气泡慢慢升向水面。','鱼缸里暂时风平浪静。'][Math.floor(Math.random()*3)]);
  $('clock').textContent=time();$('food').textContent=food.length;
  $('water').textContent=food.length>16?'需留意':'良好';
- $('mood').textContent=fish.some(f=>f.energy<25)?'有些疲惫':Object.values(fish[0].bonds).some(v=>v>=3)?'渐渐熟络':'平静';
+ const averageMood=fish.reduce((sum,f)=>sum+f.mood,0)/Math.max(1,fish.length);
+ $('mood').textContent=fish.some(f=>f.energy<25)?'有些疲惫':averageMood>=78?'心情愉快':averageMood<50?'稍显低落':Object.values(fish[0].bonds).some(v=>v>=3)?'渐渐熟络':'平静';
  residents();draw();
  if(tick%20===0)save();
 }
@@ -295,7 +311,7 @@ $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'继续时�
 $('feed').onclick=()=>{for(let i=0;i<7;i++)food.push({x:230+Math.random()*260,y:65+Math.random()*25});feedCount+=7;log('水面落下几颗鱼食，体力偏低的居民会优先寻找它们。');draw();save();};
 $('observe').onclick=()=>{
  if(!observeSession){
-  observeSession={startedAt:Date.now(),tick,fish:fish.map(f=>({name:f.name,x:f.x,y:f.y,energy:f.energy,bonds:{...f.bonds},memory:[...f.memory],sceneVisits:{...f.sceneVisits},currentScene:f.currentScene,sceneTicks:f.sceneTicks})),eventsAtStart:events.length};
+  observeSession={startedAt:Date.now(),tick,fish:fish.map(f=>({name:f.name,x:f.x,y:f.y,energy:f.energy,bonds:{...f.bonds},memory:[...f.memory],sceneVisits:{...f.sceneVisits},currentScene:f.currentScene,sceneTicks:f.sceneTicks,mood:f.mood})),eventsAtStart:events.length};
   $('observe').textContent='结束观察';
   log('G开始观察鱼群。这段时间不投喂、不干预，只记录居民自己的活动。');
   return;
@@ -306,8 +322,10 @@ $('observe').onclick=()=>{
   const b=before.fish.find(x=>x.name===f.name);if(!b)return;
   const moved=Math.round(Math.hypot(f.x-b.x,f.y-b.y));
   const energyChange=Math.round(f.energy-b.energy);
+  const moodChange=Math.round(f.mood-(b.mood??65));
   const newMemory=f.memory.filter(m=>!b.memory.includes(m));
   let sentence=f.name+'：'+(moved>45?'活动范围有明显变化':moved>12?'有一些移动':'大多待在原处')+'，体力'+(energyChange>=2?'增加了'+energyChange+'%':energyChange<=-2?'下降了'+Math.abs(energyChange)+'%':'变化不大');
+  sentence+='；心情'+(moodChange>=2?'改善了'+moodChange+'点':moodChange<=-2?'下降了'+Math.abs(moodChange)+'点':'基本稳定');
   if(newMemory.length)sentence+='；新记忆：'+newMemory.slice(0,2).join('、');
   lines.push(sentence);
   const sceneChanges=scenery.map(s=>({name:s.name,count:(f.sceneVisits[s.id]||0)-(b.sceneVisits?.[s.id]||0)})).filter(x=>x.count>0);
@@ -345,7 +363,7 @@ $('saveFile').addEventListener('change',async e=>{
   fish=d.fish;food=Array.isArray(d.food)?d.food:[];bubbles=Array.isArray(d.bubbles)?d.bubbles:[];
   minute=d.minute;tick=Number(d.tick)||0;feedCount=Number(d.feedCount)||0;events=d.events.slice(0,7);
   clockRemainder=Number(d.clockRemainder)||0;lastWallClock=Date.now();
-  fish.forEach(f=>{const t=traits[names.indexOf(f.name)];if(t){f.trait=t.type;f.profile=t.profile;}if(!Number.isFinite(f.rest))f.rest=0;if(!Number.isFinite(f.energy))f.energy=70;if(!f.bonds)f.bonds={};if(!f.memory)f.memory=[];});
+  fish.forEach(f=>{initSceneryState(f);const t=traits[names.indexOf(f.name)];if(t){f.trait=t.type;f.profile=t.profile;}if(!Number.isFinite(f.rest))f.rest=0;if(!Number.isFinite(f.energy))f.energy=70;if(!f.bonds)f.bonds={};if(!f.memory)f.memory=[];});
   save();log('已导入存档，五位居民回到了存档中的状态。');
   $('clock').textContent=time();$('food').textContent=food.length;$('water').textContent='良好';$('mood').textContent='平静';observeSession=null;$('observe').textContent='观察鱼群';residents();draw();
  }catch(err){alert('导入失败：'+err.message+'。当前鱼缸没有被替换。');}
