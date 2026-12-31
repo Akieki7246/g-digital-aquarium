@@ -285,7 +285,11 @@ function update(){
   if(d<34&&Math.random()<.045){
    const delta=(a.social+b.social)/2>.55?1:-.25;
    setBond(a,b,bond(a,b)+delta);setBond(b,a,bond(b,a)+delta);
-   if(delta>0&&bond(a,b)>=2&&Math.random()<.18){remember(a,'和'+b.name+'待了一会儿');remember(b,'和'+a.name+'待了一会儿');log(a.name+'和'+b.name+'在一起游了一小段。');}
+   if(delta>0&&bond(a,b)>=2&&Math.random()<.18){
+    a.mood=Math.min(100,a.mood+2);b.mood=Math.min(100,b.mood+2);
+    remember(a,'和'+b.name+'一起游了一会儿，心情变得愉快');remember(b,'和'+a.name+'一起游了一会儿，心情变得愉快');
+    log(a.name+'和'+b.name+'在一起游了一小段，彼此陪伴让心情都轻快了一些。');
+   }
   }
  }
  food.forEach(p=>p.y=Math.min(346,p.y+.12));
