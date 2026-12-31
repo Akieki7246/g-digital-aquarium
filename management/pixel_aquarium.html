@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>G的数字生态缸 · 管理版 v0.6</title>
+<title>G的数字生态缸 · 管理版 v0.7</title>
 <style>
 :root{color-scheme:dark;--ink:#d8f4ed;--muted:#8bbab6}
 *{box-sizing:border-box}
@@ -47,7 +47,7 @@ button:active{transform:translateY(1px)}
 </div>
 <div class="log" style="min-height:0"><h2>▸ 居民档案</h2><div id="residents" style="font-size:11px;line-height:2;color:#c4e1dc"></div></div>
 <div class="log"><h2>▸ 鱼缸观察日志</h2><div id="events">08:00　鱼缸刚刚启动。五位居民正在熟悉新环境……</div></div>
-<div class="note">生态缸 v0.6：性格影响行为倾向，但不限制选择；偶尔会出现意外行动。支持 JSON 存档导入与导出、观察模式和体力管理。低体力居民会优先寻找鱼食；没有食物时会休息恢复。离线只补算缸内时钟，不模拟离线期间的鱼群行为。</div>
+<div class="note">生态缸 v0.7：性格影响行为倾向，但不限制选择；偶尔会出现意外行动。新增石头洞穴、沉木、贝壳、水草、浮叶和沙地装饰；支持 JSON 存档导入与导出、观察模式和体力管理。低体力居民会优先寻找鱼食；没有食物时会休息恢复。离线只补算缸内时钟，不模拟离线期间的鱼群行为。</div>
 </div>
 </main>
 <script>
@@ -107,14 +107,42 @@ function remember(f,msg){f.memory.unshift(msg);f.memory=f.memory.slice(0,4);}
 function bond(a,b){return a.bonds[b.name]||0;}
 function setBond(a,b,v){a.bonds[b.name]=Math.max(-5,Math.min(10,v));}
 function rect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(Math.round(x),Math.round(y),w,h)}
+function drawPlant(x,y,height,shade=0){
+ const greens=['#276b55','#347c61','#4c9b70','#75b77b'];
+ const leaf=greens[shade%greens.length];
+ rect(x,y-height,4,height,leaf);
+ for(let k=0;k<4;k++){
+  const yy=y-height+12+k*15;
+  rect(x-8-(k%2)*3,yy,12,5,leaf);
+  rect(x+3,yy-5,11,5,greens[(shade+k+1)%greens.length]);
+ }
+ rect(x-4,y-height-5,5,7,'#9bcf86');
+}
+function drawRock(x,y,w,h){
+ rect(x+4,y-h,w-8,h,'#405f69');rect(x,y-h+7,8,h-7,'#52727a');
+ rect(x+8,y-h-4,w-18,7,'#789096');rect(x+w-8,y-h+5,8,h-5,'#304d59');
+ rect(x+12,y-h+10,Math.max(5,w-24),4,'#67818a');
+}
 function draw(){
  ctx.clearRect(0,0,720,400);
  for(let y=0;y<400;y+=8)rect(0,y,720,8,y<80?'#174d6a':y<260?'#14506b':'#103e59');
  rect(75,0,95,260,'#1b5870');rect(480,0,110,220,'#18536d');
+ for(let k=0;k<5;k++){ctx.fillStyle='rgba(119,205,195,.045)';ctx.beginPath();ctx.moveTo(115+k*115,0);ctx.lineTo(155+k*115,0);ctx.lineTo(225+k*90,280);ctx.lineTo(185+k*90,280);ctx.closePath();ctx.fill();}
  rect(0,350,720,50,'#183b3d');rect(0,350,720,5,'#37614b');
  for(let x=12;x<720;x+=28)rect(x,355+(x%3)*4,12,5,'#294d43');
- for(let x of [45,80,625,670])for(let j=0;j<5;j++){let yy=350-j*25;rect(x+j*4-8,yy,5,25,'#347c61');rect(x+j*4-15,yy+8,9,5,'#4c9b70');}
- [[220,355],[240,360],[500,356],[520,361]].forEach(([x,y])=>{rect(x,y,22,9,'#52727a');rect(x+4,y-4,12,5,'#6d8990')});
+ for(let x=18;x<710;x+=37){rect(x,378+(x%4)*2,5,3,'#789096');rect(x+9,386-(x%3)*2,7,3,'#52727a');}
+ // Stone grotto on the left.
+ drawRock(72,354,112,55);rect(101,321,56,34,'#0b2c3c');rect(110,326,38,29,'#071f30');rect(115,329,26,26,'#0d3443');
+ rect(84,299,20,6,'#789096');rect(94,292,11,7,'#52727a');
+ // Driftwood and shell on the right.
+ rect(526,340,92,7,'#765d45');rect(540,331,8,12,'#8b7050');rect(552,322,8,18,'#765d45');rect(561,315,28,7,'#8b7050');rect(585,321,8,18,'#765d45');
+ rect(637,346,15,6,'#d7b77a');rect(642,340,9,6,'#f0d69a');rect(650,344,5,5,'#d7b77a');
+ // Aquatic plants.
+ drawPlant(35,354,112,1);drawPlant(53,354,83,2);drawPlant(188,354,72,0);
+ drawPlant(675,354,125,2);drawPlant(650,354,88,1);drawPlant(493,354,65,0);
+ // Floating lily pads.
+ rect(256,42,34,5,'#347c61');rect(270,38,7,4,'#4c9b70');rect(430,56,28,5,'#347c61');rect(440,52,6,4,'#4c9b70');
+ for(let x=20;x<700;x+=73)rect(x+(tick%73),18,8,2,'#3c8292');
  bubbles.forEach(b=>{ctx.strokeStyle='#75cbd0';ctx.strokeRect(b.x,b.y,3,3)});
  food.forEach(p=>rect(p.x,p.y,4,4,'#f4d88a'));
  fish.forEach(f=>{
@@ -123,7 +151,6 @@ function draw(){
   rect(10,-3,3,3,'#102238');rect(-13,-2,4,4,'rgba(255,255,255,.25)');ctx.restore();
   ctx.fillStyle='#d8f4ed';ctx.font='10px monospace';ctx.fillText(f.name,f.x-13,f.y-18);
  });
- for(let x=20;x<700;x+=73)rect(x+(tick%73),18,8,2,'#3c8292');
 }
 function fishMood(f){
  if(f.rest>0)return '正在休息';
